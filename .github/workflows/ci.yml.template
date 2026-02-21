@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# ──────────────────────────────────────────────────────
+# CI TEMPLATE — MUST BE CUSTOMIZED PER FRAMEWORK
+#
+# This file is a skeleton. Replace the steps below
+# with your actual framework setup, lint, test, and build commands.
+#
+# See examples/:
+#   - nextjs/config.yaml   → Node.js + pnpm
+#   - flutter/config.yaml  → Flutter + Java
+# ──────────────────────────────────────────────────────
+
+jobs:
+  quality:
+    name: Code Quality & Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # ── FRAMEWORK SETUP ──
+      # Add your framework/language setup steps here
+
+      - name: Install dependencies
+        run: {{INSTALL_COMMAND}}
+
+      - name: Lint
+        run: {{LINT_COMMAND}}
+
+      - name: Test
+        run: {{TEST_COMMAND}}
+
+      - name: Build
+        run: {{BUILD_COMMAND}}

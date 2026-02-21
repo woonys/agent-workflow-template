@@ -1,0 +1,138 @@
+name: Agent — Review Fix
+
+on:
+  pull_request_review:
+    types: [submitted]
+
+permissions:
+  contents: write
+  id-token: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: agent-review-fix-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  fix:
+    if: >
+      github.event.review.state == 'changes_requested' &&
+      startsWith(github.event.pull_request.title, '[Agent]')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Extract issue number from branch
+        id: issue
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const branch = '${{ github.event.pull_request.head.ref }}';
+            const match = branch.match(/^agent\/(\d+)-/);
+            if (match) {
+              core.setOutput('number', match[1]);
+              console.log(`Extracted issue number: ${match[1]}`);
+            } else {
+              core.setOutput('number', '');
+              console.log('Could not extract issue number from branch: ' + branch);
+            }
+
+      - name: Determine agent role from issue labels
+        id: role
+        if: steps.issue.outputs.number != ''
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const labelToAgent = {{LABEL_TO_AGENT_MAP}};
+
+            const { data: issue } = await github.rest.issues.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: parseInt('${{ steps.issue.outputs.number }}'),
+            });
+
+            let agent = '{{DEFAULT_AGENT_FILE}}'; // default
+            for (const label of issue.labels) {
+              const name = typeof label === 'string' ? label : label.name;
+              if (labelToAgent[name]) {
+                agent = labelToAgent[name];
+                break;
+              }
+            }
+
+            // Fallback: check PR labels
+            const { data: pr } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: ${{ github.event.pull_request.number }},
+            });
+            for (const label of pr.labels) {
+              if (labelToAgent[label.name]) {
+                agent = labelToAgent[label.name];
+                break;
+              }
+            }
+
+            core.setOutput('agent_file', `.claude/agents/${agent}.md`);
+            core.setOutput('agent_name', agent);
+            console.log(`Using agent: ${agent}`);
+
+      - name: Checkout PR branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          fetch-depth: 0
+
+      # ── FRAMEWORK SETUP — CUSTOMIZE THIS SECTION ──
+      # See agent-developer.yml for examples
+
+      - name: Install dependencies
+        run: {{INSTALL_COMMAND}}
+
+      - name: Run developer agent to fix review comments
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_args: |
+            --model claude-sonnet-4-6
+            --max-turns 30
+          prompt: |
+            You are the **${{ steps.role.outputs.agent_name || '{{DEFAULT_AGENT_FILE}}' }} Agent** for {{PROJECT_NAME}}.
+
+            ## Your persona
+            Read `${{ steps.role.outputs.agent_file || '.claude/agents/{{DEFAULT_AGENT_FILE}}.md' }}` for your full role definition.
+            Read `.claude/agents/_shared-context.md` for shared domain knowledge.
+            Read `CLAUDE.md` for project context and code conventions.
+
+            ## Task — Fix Review Comments on PR #${{ github.event.pull_request.number }}
+
+            A reviewer has requested changes on this PR.
+
+            ### Review Summary
+            Reviewer: @${{ github.event.review.user.login }}
+            ${{ github.event.review.body }}
+
+            ### Steps
+            1. **Read all review comments**: Use `mcp__github__pull_request_read` with method `get_review_comments` to get all review comments on PR #${{ github.event.pull_request.number }}
+            2. **Understand each comment**: Read the referenced files and understand what needs to change
+            3. **Fix each issue**: Make the requested changes following project conventions
+            4. **Run linting**: `{{LINT_COMMAND}}` — fix any errors
+            5. **Run tests**: `{{TEST_COMMAND}}` — fix any failures
+            6. **Commit and push**: Commit all fixes with a descriptive message then push to the same branch.
+
+            ## Constraints
+            - NEVER merge the PR
+            - NEVER force push
+            - Keep changes focused on review feedback only
+            - Do not modify unrelated files
+
+      - name: Handle failure
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: ${{ github.event.pull_request.number }},
+              body: '🚨 **Review Fix Agent Failed**\n\nThe agent could not automatically fix the review comments. Human intervention is needed.\n\nSee the [workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) for details.',
+            });

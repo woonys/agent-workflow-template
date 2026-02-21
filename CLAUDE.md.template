@@ -1,0 +1,79 @@
+# {{PROJECT_NAME}}
+
+> 프로젝트 설명을 여기에 작성하세요.
+
+---
+
+## 프로젝트 개요
+
+- **프로덕트**: {{PROJECT_NAME}}
+- **타겟**: [타겟 유저 설명]
+- **비즈니스 모델**: [수익 모델]
+- **성장 루프**: [핵심 성장 메커니즘]
+
+## 기술 스택
+
+| 영역 | 기술 |
+|------|------|
+| 프레임워크 | {{FRAMEWORK}} |
+| 언어 | {{LANGUAGE}} |
+| [추가 항목] | [기술명] |
+
+## 개발 커맨드
+
+```bash
+{{INSTALL_COMMAND}}   # 의존성 설치
+{{LINT_COMMAND}}      # 린트 검사
+{{TEST_COMMAND}}      # 테스트 실행
+{{BUILD_COMMAND}}     # 빌드
+```
+
+## 코드 컨벤션
+
+- [프로젝트별 코드 컨벤션을 여기에 작성]
+
+## 핵심 파일 레퍼런스
+
+| 파일 | 역할 |
+|------|------|
+| [파일 경로] | [역할 설명] |
+
+## 에이전트 팀
+
+| 역할 | 파일 | 담당 |
+|------|------|------|
+| PM | `.claude/agents/pm.md` | 이슈 관리, 스프린트, 우선순위 |
+| 개발자 | `.claude/agents/developer.md` | 코드 구현 |
+| 디자이너 | `.claude/agents/designer.md` | UI/UX |
+| QA | `.claude/agents/qa-engineer.md` | 테스트, 품질 |
+| DevOps | `.claude/agents/devops-engineer.md` | CI/CD |
+| 그로스 마케터 | `.claude/agents/growth-marketer.md` | 마케팅, 분석 |
+| 사업개발 | `.claude/agents/biz-strategist.md` | 시장 전략 |
+| 도메인 전문가 | `.claude/agents/domain-expert.md` | 도메인 지식 |
+
+> 공통 도메인 지식은 `.claude/agents/_shared-context.md` 참조
+
+## 에이전트 자율 운영 워크플로우
+
+에이전트들이 이슈 생성 → 트리아지 → 구현 → QA 리뷰까지 자율 운영하는 시스템.
+사람은 최종 PR 머지만 담당한다.
+
+### 라벨 상태 머신
+
+```
+(없음) ──전략가──→ agent:ready ──PM──→ agent:{area} ──개발자──→ agent:in-progress
+                                                                      │
+                                                                  (PR 생성)
+                                                                      │
+                                                              agent:review ──QA──→ agent:approved
+                                                                  │                      │
+                                                          (변경 요청 시)          [사람이 머지]
+                                                                  │
+                                                          agent:review-fix ──→ (재리뷰)
+```
+
+### 사전 준비
+
+- GitHub Secrets에 `ANTHROPIC_API_KEY` 등록 필요
+- GitHub Secrets에 `AGENT_PAT` 등록 필요 (bot-to-bot 체인 트리거용)
+- `setup-labels.yml` workflow_dispatch로 라벨 일괄 생성

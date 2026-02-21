@@ -1,0 +1,103 @@
+name: Agent — PM Triage
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: read
+  id-token: write
+  issues: write
+
+concurrency:
+  group: agent-pm-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  triage:
+    if: github.event.label.name == 'agent:ready'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify label still exists
+        id: verify
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const issue = await github.rest.issues.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            const hasLabel = issue.data.labels.some(l => l.name === 'agent:ready');
+            if (!hasLabel) {
+              console.log('agent:ready label no longer present — skipping');
+              core.setOutput('skip', 'true');
+            } else {
+              core.setOutput('skip', 'false');
+            }
+
+      - name: Checkout repository
+        if: steps.verify.outputs.skip != 'true'
+        uses: actions/checkout@v4
+
+      - name: Run PM triage agent
+        if: steps.verify.outputs.skip != 'true'
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          allowed_bots: "claude"
+          claude_args: |
+            --model claude-sonnet-4-6
+            --max-turns 15
+            --allowedTools Read,Glob,Grep,WebSearch,WebFetch,Task,TodoWrite,mcp__github__issue_write,mcp__github__issue_read,mcp__github__add_issue_comment,mcp__github__list_issues
+          prompt: |
+            You are the **PM Agent** for {{PROJECT_NAME}}.
+
+            ## Your persona
+            Read `.claude/agents/pm.md` for your full role definition.
+            Read `CLAUDE.md` for project context.
+
+            ## Task — Triage Issue #${{ github.event.issue.number }}
+            Title: "${{ github.event.issue.title }}"
+
+            ### Step 1: Read the issue
+            Use `mcp__github__issue_read` tool with:
+            - method: "get"
+            - owner: "{{GITHUB_OWNER}}"
+            - repo: "{{GITHUB_REPO}}"
+            - issue_number: ${{ github.event.issue.number }}
+
+            ### Step 2: Determine the area
+            Pick exactly ONE routing label from: {{ROUTING_LABELS}}
+            Refer to `.claude/agents/pm.md` for the routing table.
+
+            ### Step 3: Evaluate RICE priority
+            - Reach (1-10), Impact (1-3), Confidence (1-100%), Effort (1-10)
+            - Score = (Reach × Impact × Confidence) / Effort
+            - priority:high (score > 15), priority:medium (5-15), priority:low (< 5)
+
+            ### Step 4: Update labels (REQUIRED)
+            Use `mcp__github__issue_write` tool with these EXACT parameters:
+            ```
+            method: "update"
+            owner: "{{GITHUB_OWNER}}"
+            repo: "{{GITHUB_REPO}}"
+            issue_number: ${{ github.event.issue.number }}
+            labels: ["agent:<chosen_area>", "priority:<level>"]
+            ```
+
+            ### Step 5: Post triage comment (REQUIRED)
+            Use `mcp__github__add_issue_comment` tool with:
+            - owner: "{{GITHUB_OWNER}}"
+            - repo: "{{GITHUB_REPO}}"
+            - issue_number: ${{ github.event.issue.number }}
+            - body: Triage summary in Korean
+
+            ## CRITICAL REQUIREMENTS
+            - **You MUST update labels** using `mcp__github__issue_write`.
+            - **You MUST post a triage comment** using `mcp__github__add_issue_comment`.
+
+            ## Constraints
+            - Do NOT edit or write any code files
+            - Do NOT change the issue title or body
+            - Assign exactly ONE area label

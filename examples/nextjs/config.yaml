@@ -1,0 +1,56 @@
+# Next.js 프로젝트 설정 예시 (gwansang-chatbot 기반)
+
+github_owner: "woonys"
+github_repo: "gwansang-chatbot"
+project_name: "AI 관상가 양반"
+language: "TypeScript 5.1"
+framework: "Next.js 13.4"
+
+# Commands
+lint_command: "pnpm lint"
+test_command: "pnpm test"
+build_command: "pnpm build"
+install_command: "pnpm install --frozen-lockfile"
+
+# Agent routing
+routing_labels:
+  - label: "agent:frontend"
+    agent: "frontend-developer"
+    color: "7057FF"
+    description: "Route to frontend developer agent"
+  - label: "agent:backend"
+    agent: "backend-developer"
+    color: "0075CA"
+    description: "Route to backend developer agent"
+  - label: "agent:prompt"
+    agent: "ai-prompt-engineer"
+    color: "E4E669"
+    description: "Route to AI/prompt engineer agent"
+  - label: "agent:growth"
+    agent: "growth-marketer"
+    color: "F9D0C4"
+    description: "Route to growth marketer agent"
+  - label: "agent:design"
+    agent: "designer"
+    color: "C5DEF5"
+    description: "Route to designer agent"
+
+default_agent: "frontend-developer"
+
+# Competitors (for strategist agent)
+competitors:
+  - "ktestone.com (성격 테스트)"
+  - "sajugpt.com (사주 GPT)"
+  - "forceteller.com (포스텔러)"
+
+# Framework setup steps (for CI/developer workflows)
+framework_setup:
+  - name: "Setup pnpm"
+    uses: "pnpm/action-setup@v4"
+    with:
+      version: 9
+  - name: "Setup Node.js"
+    uses: "actions/setup-node@v4"
+    with:
+      node-version: 20
+      cache: "pnpm"

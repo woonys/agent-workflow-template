@@ -1,0 +1,39 @@
+name: Main Branch Guard
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  guard:
+    name: main 직접 push 감지
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check if push came from PR merge
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const commit = context.payload.head_commit;
+            const message = commit?.message || '';
+
+            const isMergeCommit = message.startsWith('Merge pull request #');
+            const isSquashMerge = message.includes('(#') && message.includes(')');
+
+            if (!isMergeCommit && !isSquashMerge) {
+              const pusher = context.payload.pusher?.name || 'unknown';
+
+              core.warning(
+                `⚠️ main 브랜치에 직접 push가 감지되었습니다!\n` +
+                `Pusher: ${pusher}\n` +
+                `Commit: ${commit?.id?.substring(0, 7)} — ${message}\n\n` +
+                `모든 변경은 PR을 통해 진행해주세요:\n` +
+                `1. 브랜치 생성 → 2. PR 올리기 → 3. CI 통과 → 4. 리뷰 → 5. 머지`
+              );
+
+              core.notice(
+                `main 직접 push 감지: ${message}`,
+                { title: 'PR 없이 main에 직접 push됨' }
+              );
+            } else {
+              console.log(`✅ PR 머지를 통한 정상 push: ${message.split('\n')[0]}`);
+            }

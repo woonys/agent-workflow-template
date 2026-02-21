@@ -1,0 +1,50 @@
+# Flutter 프로젝트 설정 예시 (kegel-exercise 기반)
+
+github_owner: "woonys"
+github_repo: "kegel-exercise"
+project_name: "JJOMING"
+language: "Dart >=3.0.0"
+framework: "Flutter 3.x"
+
+# Commands
+lint_command: "flutter analyze"
+test_command: "flutter test"
+build_command: "flutter build apk --debug"
+install_command: "flutter pub get"
+
+# Agent routing
+routing_labels:
+  - label: "agent:flutter"
+    agent: "flutter-developer"
+    color: "027DFD"
+    description: "Route to Flutter developer agent"
+  - label: "agent:growth"
+    agent: "growth-marketer"
+    color: "F9D0C4"
+    description: "Route to growth marketer agent"
+  - label: "agent:design"
+    agent: "designer"
+    color: "C5DEF5"
+    description: "Route to designer agent"
+
+default_agent: "flutter-developer"
+
+# Competitors (for strategist agent)
+competitors:
+  - "Kegel Trainer Pro"
+  - "Perifit"
+  - "Elvie Trainer"
+  - "Squeeze Time"
+
+# Framework setup steps (for CI/developer workflows)
+framework_setup:
+  - name: "Setup Flutter"
+    uses: "subosito/flutter-action@v2"
+    with:
+      flutter-version: "3.x"
+      channel: "stable"
+  - name: "Setup Java"
+    uses: "actions/setup-java@v4"
+    with:
+      distribution: "temurin"
+      java-version: "17"

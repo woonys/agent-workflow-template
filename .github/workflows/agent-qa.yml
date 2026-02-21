@@ -1,0 +1,90 @@
+name: Agent — QA Review
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+permissions:
+  contents: read
+  id-token: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: agent-qa-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: startsWith(github.event.pull_request.title, '[Agent]')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          fetch-depth: 0
+
+      # ── FRAMEWORK SETUP — CUSTOMIZE THIS SECTION ──
+      # See agent-developer.yml for examples
+
+      - name: Install dependencies
+        run: {{INSTALL_COMMAND}}
+
+      - name: Run tests with coverage
+        id: tests
+        continue-on-error: true
+        run: |
+          {{TEST_COMMAND}} 2>&1 | tee test-output.txt
+          echo "exit_code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Run linting
+        id: lint
+        continue-on-error: true
+        run: |
+          {{LINT_COMMAND}} 2>&1 | tee lint-output.txt
+          echo "exit_code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Run QA agent review
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          allowed_bots: "claude"
+          claude_args: |
+            --model claude-sonnet-4-6
+            --max-turns 15
+            --disallowedTools Write,Edit,NotebookEdit
+          prompt: |
+            You are the **QA Agent** for {{PROJECT_NAME}}.
+
+            ## Your persona
+            Read `.claude/agents/qa-engineer.md` for your full role definition.
+            Read `CLAUDE.md` for project context.
+
+            ## Task — Review PR #${{ github.event.pull_request.number }}
+            Title: "${{ github.event.pull_request.title }}"
+            Branch: `${{ github.event.pull_request.head.ref }}` → `${{ github.event.pull_request.base.ref }}`
+
+            ### Test Results
+            Test exit code: ${{ steps.tests.outputs.exit_code }}
+            Lint exit code: ${{ steps.lint.outputs.exit_code }}
+
+            Read `test-output.txt` and `lint-output.txt` for full output.
+
+            ## Review Checklist
+            1. **Test results**: Check test-output.txt — are all tests passing? Is coverage adequate?
+            2. **Lint results**: Check lint-output.txt — any lint errors?
+            3. **Code quality review**: Read the PR diff and check for project convention compliance
+            4. **Decision**:
+               - **If ALL checks pass**: Approve the PR and add `agent:approved` label
+               - **If ANY check fails**: Request changes with specific feedback
+
+            ## How to submit review
+            - Use `mcp__github__pull_request_review_write` with method `create` and appropriate event
+            - If approving, also add the `agent:approved` label to the PR
+
+            ## Constraints
+            - NEVER merge the PR
+            - NEVER push code changes (only review)
+            - Be specific in review comments
+            - Write review comments in Korean

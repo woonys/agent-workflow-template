@@ -1,0 +1,189 @@
+name: Agent — Developer
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: write
+  id-token: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: agent-dev-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  develop:
+    if: >
+      contains(fromJSON('{{ROUTING_LABELS}}'), github.event.label.name)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Determine agent role
+        id: role
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const labelToAgent = {{LABEL_TO_AGENT_MAP}};
+            const label = '${{ github.event.label.name }}';
+            const agent = labelToAgent[label];
+            if (!agent) {
+              core.setFailed(`Unknown routing label: ${label}`);
+              return;
+            }
+            core.setOutput('agent_file', `.claude/agents/${agent}.md`);
+            core.setOutput('agent_name', agent);
+            core.setOutput('routing_label', label);
+            console.log(`Routing to ${agent} via ${label}`);
+
+      - name: Check for existing branch
+        id: branch-check
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const branchName = `agent/${{ github.event.issue.number }}-implement`;
+            try {
+              await github.rest.repos.getBranch({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                branch: branchName,
+              });
+              console.log(`Branch ${branchName} already exists — skipping`);
+              core.setOutput('skip', 'true');
+            } catch (error) {
+              if (error.status === 404) {
+                core.setOutput('skip', 'false');
+              } else {
+                throw error;
+              }
+            }
+
+      - name: Update labels to in-progress
+        if: steps.branch-check.outputs.skip != 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const issue_number = context.issue.number;
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+
+            try {
+              await github.rest.issues.removeLabel({
+                owner, repo, issue_number,
+                name: '${{ steps.role.outputs.routing_label }}',
+              });
+            } catch (e) {
+              console.log('Routing label already removed');
+            }
+
+            await github.rest.issues.addLabels({
+              owner, repo, issue_number,
+              labels: ['agent:in-progress'],
+            });
+
+      - name: Checkout repository
+        if: steps.branch-check.outputs.skip != 'true'
+        uses: actions/checkout@v4
+
+      # ── FRAMEWORK SETUP — CUSTOMIZE THIS SECTION ──
+      # For Node.js/pnpm:
+      #   - uses: actions/setup-node@v4
+      #     with: { node-version: '20' }
+      #   - uses: pnpm/action-setup@v4
+      #     with: { version: 9 }
+      #   - run: pnpm install --frozen-lockfile
+      #
+      # For Flutter:
+      #   - uses: subosito/flutter-action@v2
+      #     with: { flutter-version: '3.x', channel: 'stable' }
+      #   - uses: actions/setup-java@v4
+      #     with: { distribution: 'temurin', java-version: '17' }
+      #   - run: flutter pub get
+      #
+      # For Python:
+      #   - uses: actions/setup-python@v5
+      #     with: { python-version: '3.12' }
+      #   - run: pip install -r requirements.txt
+
+      - name: Install dependencies
+        if: steps.branch-check.outputs.skip != 'true'
+        run: {{INSTALL_COMMAND}}
+
+      - name: Run developer agent
+        if: steps.branch-check.outputs.skip != 'true'
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          allowed_bots: "claude"
+          claude_args: |
+            --model claude-sonnet-4-6
+            --max-turns 100
+          prompt: |
+            You are the **${{ steps.role.outputs.agent_name }} Agent** for {{PROJECT_NAME}}.
+
+            ## Your persona
+            Read `${{ steps.role.outputs.agent_file }}` for your full role definition.
+            Read `.claude/agents/_shared-context.md` for shared domain knowledge.
+            Read `CLAUDE.md` for project context and code conventions.
+
+            ## Task — Implement Issue #${{ github.event.issue.number }}
+            Title: "${{ github.event.issue.title }}"
+
+            Read the full issue body for requirements.
+
+            ## Implementation steps
+            1. **Create a feature branch**: `agent/${{ github.event.issue.number }}-implement`
+               ```bash
+               git checkout -b agent/${{ github.event.issue.number }}-implement
+               ```
+            2. **Read relevant code** — understand existing patterns before writing
+            3. **Implement the feature** following the project's code conventions
+            4. **Run linting**: `{{LINT_COMMAND}}` — fix any errors
+            5. **Run tests**: `{{TEST_COMMAND}}` — fix any failures
+            6. **Commit changes** with a clear message referencing the issue:
+               ```
+               feat: <description> (#${{ github.event.issue.number }})
+               ```
+            7. **Push the branch**:
+               ```bash
+               git push origin agent/${{ github.event.issue.number }}-implement
+               ```
+            8. **Create a Draft PR**:
+               - Title: `[Agent] <feature description>`
+               - Body: Reference issue with `Closes #${{ github.event.issue.number }}`
+               - Mark as **Draft**
+               - Add label: `agent:review`
+
+            ## Constraints
+            - NEVER merge any PR
+            - ALWAYS create as Draft PR
+            - Keep changes focused on the issue scope
+            - Do not modify unrelated files
+            - If you cannot complete the implementation, add `agent:failed` label to the issue and leave a comment explaining why
+
+      - name: Handle failure
+        if: failure() && steps.branch-check.outputs.skip != 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const issue_number = context.issue.number;
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+
+            try {
+              await github.rest.issues.removeLabel({
+                owner, repo, issue_number,
+                name: 'agent:in-progress',
+              });
+            } catch (e) {}
+
+            await github.rest.issues.addLabels({
+              owner, repo, issue_number,
+              labels: ['agent:failed'],
+            });
+
+            await github.rest.issues.createComment({
+              owner, repo, issue_number,
+              body: '🚨 **Agent Developer Failed**\n\nThe developer agent encountered an error during implementation. Human intervention is needed.\n\nSee the [workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) for details.',
+            });

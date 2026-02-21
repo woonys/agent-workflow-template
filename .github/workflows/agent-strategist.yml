@@ -1,0 +1,99 @@
+name: Agent — Strategist
+
+on:
+  schedule:
+    - cron: '0 0 * * 0'  # Every Sunday 00:00 UTC
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+  id-token: write
+  issues: write
+
+concurrency:
+  group: agent-strategist
+  cancel-in-progress: false
+
+jobs:
+  strategist:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check monthly run count
+        id: guard
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const now = new Date();
+            const firstOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+            const runs = await github.rest.actions.listWorkflowRuns({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'agent-strategist.yml',
+              created: `>=${firstOfMonth.toISOString().split('T')[0]}`,
+              per_page: 10,
+            });
+            const count = runs.data.total_count;
+            console.log(`Monthly runs so far: ${count}`);
+            if (count >= 6) {
+              core.setOutput('skip', 'true');
+              console.log('Monthly limit reached — skipping.');
+            } else {
+              core.setOutput('skip', 'false');
+            }
+
+      - name: Checkout repository
+        if: steps.guard.outputs.skip != 'true'
+        uses: actions/checkout@v4
+
+      - name: Run strategist agent
+        if: steps.guard.outputs.skip != 'true'
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_args: |
+            --model claude-sonnet-4-6
+            --max-turns 30
+            --allowedTools Read,Glob,Grep,WebSearch,WebFetch,Task,TodoWrite,mcp__github__issue_write,mcp__github__list_issues,mcp__github__search_issues
+          prompt: |
+            You are the **Business Strategist Agent** for {{PROJECT_NAME}}.
+
+            ## Your persona
+            Read `.claude/agents/biz-strategist.md` for your full role definition.
+            Read `.claude/agents/_shared-context.md` for shared domain knowledge.
+            Read `CLAUDE.md` for project context.
+
+            ## Task
+
+            ### Step 1: Check existing issues (REQUIRED FIRST STEP)
+            Use `mcp__github__list_issues` tool (owner: "{{GITHUB_OWNER}}", repo: "{{GITHUB_REPO}}") to list all open issues.
+            Note their titles to avoid creating duplicates.
+
+            ### Step 2: Competitor analysis
+            Search the web for 3-5 competitor services in our domain.
+
+            ### Step 3: Gap analysis
+            Read the current codebase and identify what competitors do well that we're missing.
+
+            ### Step 4: Create 1-2 GitHub issues (REQUIRED — THIS IS YOUR PRIMARY DELIVERABLE)
+            For EACH issue, call the `mcp__github__issue_write` tool with these EXACT parameters:
+            ```
+            method: "create"
+            owner: "{{GITHUB_OWNER}}"
+            repo: "{{GITHUB_REPO}}"
+            title: "feat: <feature name in Korean>"
+            body: "<issue body in Korean with RICE score>"
+            labels: ["agent:ready"]
+            ```
+
+            ## CRITICAL REQUIREMENTS
+            - **You MUST create at least 1 GitHub issue using `mcp__github__issue_write`.** Analysis without issue creation is a FAILURE.
+            - Do NOT just describe issues in text — you MUST call the tool to actually create them.
+            - Do NOT spend more than 15 turns on analysis. Reserve remaining turns for issue creation.
+            - Each issue MUST have the label `agent:ready` so the PM agent can triage it.
+
+            ## Constraints
+            - Do NOT edit or write any code files
+            - Do NOT create more than 2 issues per run
+            - Focus on features with high Reach and Impact (RICE framework)
+            - All issue content should be in Korean
